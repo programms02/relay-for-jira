@@ -8,9 +8,15 @@ import { getIssue, getChangelog, getComments, getRemoteLinks } from './jira';
 
 const DAY = 24 * 60 * 60 * 1000;
 
-const DECISION_RE = /\b(decided|decision|agreed|we agree|going with|go with|we'll use|we will use|approved|signed off|chose|chosen|settled on|instead of|ruled out|rejected|won't|will not|final call|confirmed|requires? [\w ]{0,20}approval|needs? [\w ]{0,20}approval|only (if|in exchange|with))\b/i;
+// Comments are where teams record what they decided, so we accept a broad set of signals there.
+const DECISION_RE = /\b(decided|decision|agreed|we agree|going with|go with|we'll use|we will use|approved|signed off|chose|chosen|settled on|instead of|ruled out|rejected|won't|will not|final call|confirmed|requires? [\w ]{0,20}approval|needs? [\w ]{0,20}approval)\b/i;
+// Descriptions are usually specs and requirements ("must", "only with"), so only explicit decision verbs count.
+const STRONG_DECISION_RE = /\b(we decided|it was decided|decided to|agreed|signed off|ruled out|we chose|settled on|we are going with|we're going with|final call)\b/i;
 const NEXT_STEP_RE = /\b(next step|todo|to-do|action item|need to|needs to|must|remaining|follow[- ]up|pending|before (we|the)|by (mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i;
 const QUESTION_RE = /\?\s*$/;
+// Headings and form labels ("Decision to rollback") are not decisions or steps.
+const MIN_STATEMENT_WORDS = 5;
+const wordCount = (s) => s.split(/\s+/).filter(Boolean).length;
 
 const isHuman = (user) => user && user.accountType !== 'app' && user.accountId;
 
@@ -125,9 +131,11 @@ export function analyse(issue, changelog, comments, remoteLinks, opts = {}) {
       const s = parts[i];
       // Short questions ("Has Legal confirmed it?") need the sentence before them to make sense.
       const withLead = i > 0 && s.split(/\s+/).length < 14 && !QUESTION_RE.test(parts[i - 1]) ? `${parts[i - 1]} ${s}` : s;
+      const decisionRe = source === 'description' ? STRONG_DECISION_RE : DECISION_RE;
+      const substantial = wordCount(s) >= MIN_STATEMENT_WORDS;
       if (QUESTION_RE.test(s)) questions.push({ text: clip(withLead), author, at, source });
-      else if (DECISION_RE.test(s)) decisions.push({ text: clip(s), author, at, source, explicit: false });
-      else if (NEXT_STEP_RE.test(s)) nextSteps.push({ text: clip(s), author, at, source });
+      else if (substantial && decisionRe.test(s)) decisions.push({ text: clip(s), author, at, source, explicit: false });
+      else if (substantial && NEXT_STEP_RE.test(s)) nextSteps.push({ text: clip(s), author, at, source });
     }
     return plain;
   };
@@ -200,7 +208,7 @@ export function analyse(issue, changelog, comments, remoteLinks, opts = {}) {
   }
   if (!isDone && daysToDue !== null && daysToDue < 0) {
     score += 2;
-    reasons.push(`Overdue by ${Math.abs(daysToDue)} day${Math.abs(daysToDue) === 1 ? '' : 's'}`);
+    reasons.push(overdueText(daysToDue, f.duedate));
   } else if (!isDone && daysToDue !== null && daysToDue <= 7) {
     score += 1;
     reasons.push(`Due in ${daysToDue} day${daysToDue === 1 ? '' : 's'}`);
@@ -276,24 +284,33 @@ function classifyUrl(url, appType) {
   return 'web';
 }
 
+// "Overdue by 2 days" reads well; "Overdue by 896 days" does not, so long delays show the date.
+function overdueText(daysToDue, dueDate) {
+  const late = Math.abs(daysToDue);
+  return late > 60 ? `Overdue since ${dueDate}` : `Overdue by ${late} day${late === 1 ? '' : 's'}`;
+}
+
 function buildTldr(ctx) {
   const { issue, stats, decisions, openQuestions, blockers } = ctx;
   const parts = [];
   parts.push(`${issue.key} is "${issue.status}"${issue.assignee ? ` with ${issue.assignee.displayName}` : ' and unassigned'}`);
   if (stats.daysToDue !== null && issue.statusCategory !== 'done') {
-    parts.push(stats.daysToDue < 0 ? `overdue by ${-stats.daysToDue}d` : `due in ${stats.daysToDue}d`);
+    parts.push(stats.daysToDue < 0 ? overdueText(stats.daysToDue, issue.dueDate).toLowerCase() : `due in ${stats.daysToDue}d`);
   }
   const facts = [];
   if (decisions.length) facts.push(`${decisions.length} decision${decisions.length === 1 ? '' : 's'} recorded`);
   if (openQuestions.length) facts.push(`${openQuestions.length} open question${openQuestions.length === 1 ? '' : 's'}`);
   if (blockers.length) facts.push(`blocked by ${blockers.map((b) => b.key).join(', ')}`);
   let s = `${parts.join(', ')}.`;
-  if (facts.length) s += ` ${facts.join(', ')}.`;
+  if (facts.length) {
+    const sentence = facts.join(', ');
+    s += ` ${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
+  }
   return s;
 }
 
 /** Best candidate to take over, excluding the person who is leaving. */
-export const looksLikeBot = (name) => /(^|[\s\-_])(bot|automation|integration|system|service account)([\s\-_]|$)/i.test(name || '');
+export const looksLikeBot = (name) => /(^|[\s\-_])(bot|automation|integration|system|service account)([\s\-_]|$)|atlassian|bitbucket|confluence|\bjira\b|\d/i.test(name || '');
 
 export function suggestOwner(ctx, excludeAccountId) {
   const candidate = ctx.people.find((p) => p.accountId !== excludeAccountId && !looksLikeBot(p.displayName) && (p.roles.includes('commented') || p.roles.includes('previous assignee') || p.roles.includes('reporter') || p.roles.includes('mentioned')));

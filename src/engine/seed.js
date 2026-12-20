@@ -1,7 +1,7 @@
 // One-click demo scenario so judges (or any new user) see Relay working on
 // realistic data in their own site within seconds.
 import {
-  createIssue, addComment, linkIssues, getMyself, getAssignableUsers, getIssueTypes, getLinkTypes,
+  createIssue, addComment, linkIssues, getMyself, getAssignableUsers, getIssueTypes, getLinkTypes, searchIssues,
 } from './jira';
 import { doc, paragraph, text, mention } from './adf';
 import { looksLikeBot } from './context';
@@ -12,7 +12,7 @@ const day = (offset) => {
 };
 
 // `@A`, `@B`, `@C` in a comment become real mentions of different teammates when they exist.
-const SCENARIO = [
+export const SCENARIO = [
   {
     id: 'renewal',
     summary: 'Northwind Traders renewal: negotiate 2-year term',
@@ -85,21 +85,41 @@ function commentAdf(raw, teammates) {
   return doc(paragraph(...content));
 }
 
+// Real teammates: people who actually have work assigned in this project, most active first.
+// Falls back to assignable users, skipping integration and bot accounts.
+async function findTeammates(projectKey, me) {
+  const isPerson = (u) => u && u.accountType === 'atlassian' && u.accountId !== me.accountId
+    && !looksLikeBot(u.displayName) && !/atlassian|bitbucket|jira|confluence|\d/i.test(u.displayName || '');
+  const counts = new Map();
+  try {
+    const issues = await searchIssues(`project = "${projectKey}" AND assignee IS NOT EMPTY ORDER BY updated DESC`, { fields: 'assignee', maxResults: 100 });
+    issues.forEach((i) => {
+      const u = i.fields?.assignee;
+      if (isPerson(u)) counts.set(u.accountId, { user: u, n: (counts.get(u.accountId)?.n || 0) + 1 });
+    });
+  } catch (e) {
+    // ignore, fall back below
+  }
+  let people = [...counts.values()].sort((a, b) => b.n - a.n).map((c) => c.user);
+  if (people.length < 3) {
+    const assignable = await getAssignableUsers(projectKey).catch(() => []);
+    assignable.filter(isPerson).forEach((u) => { if (!people.some((p) => p.accountId === u.accountId)) people.push(u); });
+  }
+  people = people.slice(0, 3);
+  return people;
+}
+
 export async function seedDemo(projectKey) {
   const me = await getMyself();
-  const [types, linkTypes, assignable] = await Promise.all([
-    getIssueTypes(projectKey),
-    getLinkTypes(),
-    getAssignableUsers(projectKey).catch(() => []),
-  ]);
+  const [types, linkTypes] = await Promise.all([getIssueTypes(projectKey), getLinkTypes()]);
   const issueType = types.find((t) => ['Task', 'Story', 'Item'].includes(t.name)) || types[0];
   if (!issueType) throw new Error(`Project ${projectKey} has no usable issue types.`);
-  const teammates = assignable.filter((u) => u.accountId !== me.accountId && !looksLikeBot(u.displayName)).slice(0, 3);
+  const teammates = await findTeammates(projectKey, me);
 
-  // Items are created in parallel (keeps us well inside the function time limit);
-  // comments on each item stay sequential so their order is realistic.
+  // Work items are created one by one so their keys follow the story order;
+  // comments are then written in parallel across items (sequential within an item).
   const created = {};
-  await Promise.all(SCENARIO.map(async (item) => {
+  for (const item of SCENARIO) {
     const base = {
       project: { key: projectKey },
       issuetype: { id: issueType.id },
@@ -120,8 +140,11 @@ export async function seedDemo(projectKey) {
       }
     }
     created[item.id] = issue.key;
+  }
+
+  await Promise.all(SCENARIO.map(async (item) => {
     for (const c of item.comments) {
-      await addComment(issue.key, commentAdf(c, teammates));
+      await addComment(created[item.id], commentAdf(c, teammates));
     }
   }));
 

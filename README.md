@@ -9,7 +9,7 @@ and a handover risk score.
 
 | Surface | Forge module | What it does |
 |---|---|---|
-| Relay panel on every work item | `jira:issuePanel` | Handover risk, TL;DR, decisions, open questions, next steps, blockers, who to ask, timeline |
+| Relay on every work item | `jira:issueContext` (automatic, right sidebar) and `jira:issuePanel` (optional wide view) | Handover risk, TL;DR, decisions, open questions, next steps, blockers, who to ask, timeline |
 | Relay page | `jira:globalPage` | "Prepare a handover" for any person, riskiest work first, suggested new owners, one-click handover pack; demo data loader |
 | Relay agent | `rovo:agent` + 5 `action`s | "I'm picking up PROJ-123, what do I need to know?" / "Prepare my handover" |
 | Automatic briefs | `trigger` on `avi:jira:assigned:issue` | When a work item is reassigned, the new owner gets a brief in the comments |
@@ -43,9 +43,10 @@ The panel, the page, the Rovo agent, the MCP tools and the trigger all use the s
    This creates six realistic work items labelled `relay-demo`, assigned to you, with decisions, open questions,
    deadlines and a blocker in their comments. If other people exist on your site, up to three of them are mentioned in
    the discussions, so Relay can suggest them as new owners.
-3. Open one of the created work items (for example the "Northwind Traders renewal"). In the work item view, click the
-   **Apps** button under the title and choose **Relay handover brief**. The panel shows the handover risk, decisions,
-   open questions, next steps and who to ask.
+3. Open one of the created work items (for example the "Northwind Traders renewal"). **Relay · Handover brief** appears
+   automatically in the right-hand sidebar under **Apps**; click it to expand. It shows the handover risk, decisions,
+   open questions, next steps and who to ask. (For a wider view, click **Apps** under the title and add the
+   **Relay handover brief** panel.)
 4. Back on **Apps → Relay → Prepare a handover**, click **Analyze handover**, then **Create handover pack**. Relay creates
    a handover work item that links every open item and posts a brief on each one.
 5. **Rovo agent:** click **Ask Relay** in the panel, or open Rovo chat and pick the **Relay** agent. Try

@@ -4,6 +4,7 @@ import {
   buildHandoverPlan, createHandoverPack, postBrief, resolvePerson,
 } from './engine/handover';
 import { seedDemo } from './engine/seed';
+import { extractMentions } from './engine/adf';
 import {
   getProjects, searchUsers, getComments, getUser,
 } from './engine/jira';
@@ -139,10 +140,13 @@ export async function onIssueAssigned(event) {
     const toId = change.to;
     if (!key || !fromId || !toId || fromId === toId) return; // only real handovers
 
-    // Avoid double briefs when Relay's own handover flow already posted one.
+    // Avoid double briefs: skip only if Relay already briefed this same person recently
+    // (for example when the handover pack reassigns an item to its suggested owner).
     const comments = await getComments(key, { asApp: true });
-    const recent = comments.some((c) => isRelayComment(c) && Date.now() - Date.parse(c.created) < RECENT_BRIEF_MS);
-    if (recent) return;
+    const alreadyBriefed = comments.some((c) => isRelayComment(c)
+      && Date.now() - Date.parse(c.created) < RECENT_BRIEF_MS
+      && extractMentions(c.body).some((m) => m.accountId === toId));
+    if (alreadyBriefed) return;
 
     const [newOwner, previousOwner] = await Promise.all([
       getUser(toId, { asApp: true }).then((u) => ({ accountId: u.accountId, displayName: u.displayName })),

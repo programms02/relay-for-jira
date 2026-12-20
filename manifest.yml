@@ -8,6 +8,16 @@ modules:
       title: Relay handover brief
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
 
+  # Shown automatically in every work item's details area, so nobody has to look for it.
+  jira:issueContext:
+    - key: relay-issue-context
+      resource: issue-panel
+      resolver:
+        function: resolver
+      render: native
+      title: Relay
+      label: Handover brief
+
   jira:globalPage:
     - key: relay-global-page
       resource: global-page
