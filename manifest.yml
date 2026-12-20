@@ -1,0 +1,178 @@
+modules:
+  jira:issuePanel:
+    - key: relay-issue-panel
+      resource: issue-panel
+      resolver:
+        function: resolver
+      render: native
+      title: Relay handover brief
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:globalPage:
+    - key: relay-global-page
+      resource: global-page
+      resolver:
+        function: resolver
+      render: native
+      title: Relay
+
+  rovo:agent:
+    - key: relay-agent
+      name: Relay
+      description: "Hands over work without losing context. Briefs you on any work item and builds handover plans for people going on leave or changing roles."
+      prompt: resource:agent-prompt;relay-agent.md
+      conversationStarters:
+        - I'm picking up a work item. What do I need to know?
+        - I'm going on vacation. Prepare my handover.
+        - Who has context on this work item?
+      actions:
+        - get-handover-brief
+        - find-context-holders
+        - get-person-handover-plan
+        - post-handover-brief
+        - create-handover-pack
+
+  rovo:mcp:
+    - key: relay-mcp
+      name: Relay handover tools
+      tools:
+        - get-handover-brief
+        - find-context-holders
+        - get-person-handover-plan
+
+  action:
+    - key: get-handover-brief
+      name: Get handover brief
+      function: getHandoverBrief
+      actionVerb: GET
+      description: "Returns the handover context for one Jira work item: status, decisions (who/when), open questions, next steps, blockers, people with context, linked docs, timeline and handover risk. Use when someone picks up or asks about a work item."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example PROJ-123.
+
+    - key: find-context-holders
+      name: Find people with context
+      function: findContextHolders
+      actionVerb: GET
+      description: "Lists the people who know most about a Jira work item (previous assignees, commenters, reporter, mentioned people), ranked by involvement, plus the handover risk. Use to answer who to ask."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example PROJ-123.
+
+    - key: get-person-handover-plan
+      name: Get a person's handover plan
+      function: getPersonHandoverPlan
+      actionVerb: GET
+      description: "Lists every open work item assigned to a person, riskiest first, with decisions, open questions, next steps and a suggested new owner. Use when someone goes on leave, leaves or changes teams."
+      inputs:
+        personName:
+          title: Person
+          type: string
+          required: false
+          description: Display name of the person handing over work. Leave empty or use
+            "me" for the current user.
+
+    - key: post-handover-brief
+      name: Post handover brief
+      function: postHandoverBrief
+      actionVerb: CREATE
+      description: "Posts a handover brief as a comment on a Jira work item so the next owner sees decisions, open questions, next steps and who to ask. Only use after the user confirms."
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: true
+          description: The Jira work item key, for example PROJ-123.
+        newOwnerName:
+          title: New owner
+          type: string
+          required: false
+          description: Display name of the person taking over, who will be mentioned in
+            the brief.
+
+    - key: create-handover-pack
+      name: Create handover pack
+      function: createHandoverPack
+      actionVerb: CREATE
+      description: "Creates a handover work item that links and summarises all open work of a person, and posts a brief on each item. Only use after the user confirms."
+      inputs:
+        personName:
+          title: Person
+          type: string
+          required: false
+          description: Display name of the person handing over work. Leave empty or use
+            "me" for the current user.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Project to create the handover work item in. Defaults to the
+            project of the first item.
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Why the work is being handed over, for example "Vacation" or
+            "Leaving the company".
+        returnDate:
+          title: Return date
+          type: string
+          required: false
+          description: When the person is back, in YYYY-MM-DD format, if applicable.
+
+  trigger:
+    - key: relay-on-assigned
+      function: onAssigned
+      events:
+        - avi:jira:assigned:issue
+      filter:
+        ignoreSelf: true
+        onError: RECEIVE_AND_LOG
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: getHandoverBrief
+      handler: index.getHandoverBriefAction
+    - key: findContextHolders
+      handler: index.findContextHoldersAction
+    - key: getPersonHandoverPlan
+      handler: index.getPersonHandoverPlanAction
+    - key: postHandoverBrief
+      handler: index.postHandoverBriefAction
+    - key: createHandoverPack
+      handler: index.createHandoverPackAction
+    - key: onAssigned
+      handler: index.onIssueAssigned
+
+resources:
+  - key: issue-panel
+    path: src/frontend/issue-panel.jsx
+  - key: global-page
+    path: src/frontend/global-page.jsx
+  - key: agent-prompt
+    path: prompts
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+
+app:
+  runtime:
+    name: nodejs22.x
+  rovo:
+    tag: relay
+    description: Handover briefs and context continuity for Jira work
+    keywords:
+      - handover
+      - context
+      - offboarding
+  id: ari:cloud:ecosystem::app/6bc7bd74-c7b5-414f-83f9-3465f64b971c

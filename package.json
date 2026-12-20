@@ -1,0 +1,18 @@
+{
+  "name": "relay",
+  "version": "1.0.0",
+  "description": "Relay: never lose context when work changes hands. A Forge app for Jira with a Rovo agent.",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "lint": "eslint src/**/*"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.1",
+    "@forge/bridge": "^7.5.1",
+    "@forge/react": "^12.6.2",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  }
+}
